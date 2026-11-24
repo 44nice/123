@@ -9,7 +9,7 @@ cp /bin/busybox root/bin/
 while read -r applet; do
   [[ $applet == busybox ]] || ln -sf busybox "root/bin/$applet"
 done < <(/bin/busybox --list)
-for mod in usbhid hid_generic xhci_pci cdc_acm cp210x pl2303 ch341 ftdi_sio; do
+for mod in i8042 atkbd virtio_pci virtio_input xhci_pci ehci_pci uhci_hcd ohci_pci hid_generic usbhid cdc_acm cp210x pl2303 ch341 ftdi_sio; do
   modprobe -S "$version" --show-depends "$mod" | while read -r kind file rest; do
     if [[ $kind == insmod ]]; then cp --parents -L "$file" root/; fi
   done
@@ -25,14 +25,14 @@ export PATH=/bin:/sbin
 mount -t devtmpfs devtmpfs /dev
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
-for m in xhci_pci hid_generic usbhid cdc_acm cp210x pl2303 ch341 ftdi_sio; do modprobe "$m" 2>/dev/null; done
+for m in i8042 atkbd virtio_pci virtio_input xhci_pci ehci_pci uhci_hcd ohci_pci hid_generic usbhid cdc_acm cp210x pl2303 ch341 ftdi_sio; do modprobe "$m" 2>/dev/null; done
 echo DRIVEOS_READY | tee /dev/ttyS0 2>/dev/null
 exec </dev/tty1 >/dev/tty1 2>&1
 while :; do
   printf '\nDriveOS Linux | %s\n1 System info   2 USB GPS (9600)   3 Shell   4 Power off\n> ' "$(date)"
   read -r choice || continue
   case "$choice" in
-    1) uname -a; head -n 3 /proc/meminfo ;;
+    1) uname -a; head -n 3 /proc/meminfo; echo DRIVEOS_INFO_SELECTED >/dev/ttyS0 2>/dev/null || : ;;
     2) found=0; for tty in /dev/ttyUSB* /dev/ttyACM*; do
          [ -c "$tty" ] || continue
          found=1; echo "$tty (10 seconds)"
@@ -58,11 +58,24 @@ menuentry 'DriveOS Linux' {
 GRUB
 grub-mkrescue -o dist/DriveOS-x86_64.iso iso
 cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd
-qemu-system-x86_64 -accel tcg -m 768 -display none -serial file:boot.log -monitor none -no-reboot -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=vars.fd -cdrom dist/DriveOS-x86_64.iso -boot d &
+qemu-system-x86_64 -accel tcg -m 768 -display none -serial file:boot.log -monitor unix:monitor.sock,server=on,wait=off -no-reboot -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=vars.fd -cdrom dist/DriveOS-x86_64.iso -boot d &
 vm=$!
 trap 'kill "$vm" 2>/dev/null || true' EXIT
 for i in {1..120}; do
   if grep -q '^DRIVEOS_READY' boot.log; then
+    python3 - <<'PY'
+import socket, time
+with socket.socket(socket.AF_UNIX) as monitor:
+    monitor.connect("monitor.sock")
+    for key in ("1", "ret"):
+        monitor.sendall(("sendkey " + key + "\n").encode())
+        time.sleep(0.4)
+PY
+    for attempt in {1..15}; do
+      grep -q DRIVEOS_INFO_SELECTED boot.log && break
+      sleep 1
+    done
+    grep -q DRIVEOS_INFO_SELECTED boot.log || { tail -100 boot.log; exit 1; }
     (cd dist && sha256sum DriveOS-x86_64.iso > SHA256SUMS)
     exit 0
   fi
