@@ -9,7 +9,8 @@ cp /bin/busybox root/bin/
 while read -r applet; do
   [[ $applet == busybox ]] || ln -sf busybox "root/bin/$applet"
 done < <(/bin/busybox --list)
-for mod in hyperv_fb hid_hyperv hid_multitouch evdev psmouse hv_vmbus hyperv_keyboard i8042 atkbd virtio_pci virtio_input xhci_pci ehci_pci uhci_hcd ohci_pci hid_generic usbhid cdc_acm cp210x pl2303 ch341 ftdi_sio; do
+for mod in hyperv_drm hid_hyperv hid_multitouch evdev psmouse hv_vmbus hyperv_keyboard i8042 atkbd virtio_pci virtio_input xhci_pci ehci_pci uhci_hcd ohci_pci hid_generic usbhid cdc_acm cp210x pl2303 ch341 ftdi_sio; do
+  case "$mod" in hyperv_drm|hid_hyperv|evdev|hid_multitouch|psmouse) modinfo -k "$version" "$mod" >/dev/null 2>&1 || continue ;; esac
   modprobe -S "$version" --show-depends "$mod" | while read -r kind file rest; do
     if [[ $kind == insmod ]]; then cp --parents -L "$file" root/; fi
   done
@@ -47,7 +48,7 @@ export PATH=/bin:/sbin
 mount -t devtmpfs devtmpfs /dev
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
-for m in hyperv_fb hid_hyperv hid_multitouch evdev psmouse hv_vmbus hyperv_keyboard i8042 atkbd virtio_pci virtio_input xhci_pci ehci_pci uhci_hcd ohci_pci hid_generic usbhid cdc_acm cp210x pl2303 ch341 ftdi_sio; do modprobe "$m" 2>/dev/null; done
+for m in hyperv_drm hid_hyperv hid_multitouch evdev psmouse hv_vmbus hyperv_keyboard i8042 atkbd virtio_pci virtio_input xhci_pci ehci_pci uhci_hcd ohci_pci hid_generic usbhid cdc_acm cp210x pl2303 ch341 ftdi_sio; do modprobe "$m" 2>/dev/null; done
 echo DRIVEOS_READY | tee /dev/ttyS0 2>/dev/null
 exec </dev/tty1 >/dev/tty1 2>&1
 while :; do
